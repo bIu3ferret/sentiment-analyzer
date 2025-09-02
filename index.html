@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sentiment Analyzer (AI/ML)</title>
+  <meta name="description" content="Analiza nastroju tekstu w przeglądarce, bez backendu."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Outfit', 'ui-sans-serif', 'system-ui'] },
+          colors: { indigo: {50:'#f4f7f3',100:'#e9f0e7',200:'#cfdcc7',300:'#b5c9a7',400:'#a2b992',500:'#99C091',600:'#7fa577',700:'#66855f',800:'#4c6547',900:'#33452f'} }
+        }
+      }
+    }
+  </script>
+    <link rel="icon" href="assets/Logo SS Dark upgrade.svg" />
+</head>
+<body class="bg-white text-slate-900 font-sans">
+  <main class="max-w-3xl mx-auto px-4 py-10">
+    <h1 class="text-3xl md:text-4xl font-extrabold">Sentiment Analyzer (AI/ML)</h1>
+    <p class="mt-2 text-slate-600">Analiza nastroju wykonywana <strong>w przeglądarce</strong> – bez kluczy API i backendu (Transformers.js). Pierwsze uruchomienie może potrwać dłużej (pobranie modelu).</p>
+
+    <div class="mt-6 grid gap-4">
+      <textarea id="textInput" rows="5" placeholder="Wpisz zdanie do analizy..." class="w-full px-4 py-3 rounded-xl border border-slate-300"></textarea>
+      <div class="flex items-center gap-3">
+        <button id="analyzeBtn" class="px-5 py-3 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">Analizuj</button>
+        <span id="status" class="text-sm text-slate-500"></span>
+      </div>
+
+      <div id="result" class="hidden p-5 rounded-2xl border border-slate-200">
+        <div class="text-sm text-slate-500">Wynik</div>
+        <div class="mt-1 text-xl font-bold"><span id="label">—</span> <span id="score" class="text-slate-500 text-base"></span></div>
+      </div>
+
+      <div id="historyWrap" class="hidden mt-6">
+        <div class="text-sm text-slate-500 mb-2">Ostatnie analizy</div>
+        <ul id="history" class="grid gap-2"></ul>
+      </div>
+    </div>
+
+    <hr class="my-10 border-slate-200">
+
+    <section class="text-sm text-slate-600">
+      <p><strong>Technologie:</strong> HTML, Tailwind CSS, JavaScript, <code>@xenova/transformers</code>, model: <code>distilbert-base-uncased-finetuned-sst-2-english</code>.</p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { pipeline } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.8.0';
+
+    const textInput = document.getElementById('textInput');
+    const btn = document.getElementById('analyzeBtn');
+    const statusEl = document.getElementById('status');
+    const result = document.getElementById('result');
+    const labelEl = document.getElementById('label');
+    const scoreEl = document.getElementById('score');
+    const historyWrap = document.getElementById('historyWrap');
+    const historyEl = document.getElementById('history');
+
+    let analyzer = null;
+    async function getAnalyzer() {
+      if (!analyzer) {
+        statusEl.textContent = 'Ładowanie modelu...';
+        analyzer = await pipeline('sentiment-analysis', 'Xenova/distilbert-base-uncased-finetuned-sst-2-english');
+        statusEl.textContent = 'Model gotowy.';
+        setTimeout(() => (statusEl.textContent = ''), 1000);
+      }
+      return analyzer;
+    }
+
+    function addToHistory(text, label, score) {
+      const items = JSON.parse(localStorage.getItem('sa_history') || '[]');
+      items.unshift({ text, label, score, time: Date.now() });
+      localStorage.setItem('sa_history', JSON.stringify(items.slice(0, 5)));
+      renderHistory(items.slice(0,5));
+    }
+
+    function renderHistory(items) {
+      if (!items || items.length === 0) {
+        historyWrap.classList.add('hidden');
+        return;
+      }
+      historyWrap.classList.remove('hidden');
+      historyEl.innerHTML = '';
+      items.forEach(({ text, label, score }) => {
+        const li = document.createElement('li');
+        li.className = 'p-3 rounded-xl border border-slate-200';
+        li.innerHTML = `<div class="text-slate-700 mb-1">${text}</div>
+                         <div class="text-sm text-slate-500">→ ${label} (${(score*100).toFixed(1)}%)</div>`;
+        historyEl.appendChild(li);
+      });
+    }
+
+    renderHistory(JSON.parse(localStorage.getItem('sa_history') || '[]'));
+
+    btn.addEventListener('click', async () => {
+      const text = (textInput.value || '').trim();
+      if (!text) return;
+      btn.disabled = true;
+      result.classList.add('hidden');
+      statusEl.textContent = 'Analizuję...';
+
+      try {
+        const pipe = await getAnalyzer();
+        const out = await pipe(text);
+        const { label, score } = out[0];
+        let finalLabel = label === 'POSITIVE' ? 'Pozytywny' : 'Negatywny';
+        if (score < 0.6) finalLabel = 'Neutralny';
+        labelEl.textContent = finalLabel;
+        scoreEl.textContent = `(${(score*100).toFixed(1)}%)`;
+        result.classList.remove('hidden');
+        addToHistory(text, finalLabel, score);
+      } catch (e) {
+        console.error(e);
+        statusEl.textContent = 'Błąd analizy. Spróbuj ponownie.';
+      } finally {
+        btn.disabled = false;
+        setTimeout(() => { if (statusEl.textContent.startsWith('Analiz')) statusEl.textContent = ''; }, 1000);
+      }
+    });
+  </script>
+</body>
+</html>
